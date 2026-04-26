@@ -803,14 +803,62 @@ function shapeHexagon(r) {
    HOLE HELPERS
 ══════════════════════════════════════════════════════════════ */
 function holeCenter() {
-  const w = state.width, h = state.height, off = state.holeOffset;
-  switch (state.holePosition) {
-    case 'top-left':   return { x: -w/2 + off,  y:  h/2 - off };
-    case 'top-right':  return { x:  w/2 - off,  y:  h/2 - off };
-    case 'top-center': return { x:  0,           y:  h/2 - off };
-    case 'center':     return { x:  0,           y:  0         };
-    default:           return { x: -w/2 + off,  y:  h/2 - off };
+  const w = state.width, h = state.height;
+  const holeR = state.holeDiameter / 2;
+
+  // The hole circle must stay entirely inside the bounding box of the shape.
+  // Minimum margin = hole radius + a small safety buffer.
+  const margin = holeR + 0.5;
+
+  // Star and hexagon are drawn inscribed in a square of side min(w,h),
+  // so their effective bounding box is smaller than w × h.
+  let bboxW = w, bboxH = h;
+  if (state.shape === 'star' || state.shape === 'hexagon') {
+    const sr = Math.min(w, h) / 2;
+    bboxW = sr * 2;
+    bboxH = sr * 2;
   }
+
+  // safeOff: ensure the hole circle doesn't poke out of the bounding-box edge.
+  const safeOff = Math.max(state.holeOffset, margin);
+
+  let x, y;
+  switch (state.holePosition) {
+    case 'top-left':   x = -bboxW / 2 + safeOff; y =  bboxH / 2 - safeOff; break;
+    case 'top-right':  x =  bboxW / 2 - safeOff; y =  bboxH / 2 - safeOff; break;
+    case 'top-center': x =  0;                    y =  bboxH / 2 - safeOff; break;
+    case 'center':     x =  0;                    y =  0;                    break;
+    default:           x = -bboxW / 2 + safeOff; y =  bboxH / 2 - safeOff;
+  }
+
+  // Hard clamp: never exceed bounding-box minus margin in any direction.
+  x = clamp(x, -bboxW / 2 + margin, bboxW / 2 - margin);
+  y = clamp(y, -bboxH / 2 + margin, bboxH / 2 - margin);
+
+  // For the ellipse shape the corner positions (top-left / top-right) may lie
+  // outside the ellipse even after the bbox clamp.  Project them back inside
+  // by scaling the vector until it sits on the inner ellipse boundary.
+  if (state.shape === 'ellipse') {
+    const ax = Math.max(w / 2 - margin, 0.1);
+    const ay = Math.max(h / 2 - margin, 0.1);
+    const d2 = (x / ax) ** 2 + (y / ay) ** 2;
+    if (d2 > 1) {
+      const scale = 0.97 / Math.sqrt(d2);
+      x *= scale;
+      y *= scale;
+    }
+  }
+
+  // For non-rectangular shapes whose corners do not fill the bounding box
+  // (drop, heart, bone, star, hexagon) pull the corner positions toward the
+  // centre so they stay inside the actual shape silhouette.
+  if (state.holePosition !== 'center' &&
+      state.shape !== 'rectangle' && state.shape !== 'ellipse') {
+    x *= 0.70;
+    y *= 0.70;
+  }
+
+  return { x, y };
 }
 
 function addHole(shape) {
